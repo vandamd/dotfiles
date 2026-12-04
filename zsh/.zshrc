@@ -260,7 +260,7 @@ add-zsh-hook -d precmd duration-info-precmd
 add-zsh-hook -d preexec duration-info-preexec
 # Per-machine prompt symbol. Starship has no includes, so build a copy of the
 # shared config with this machine's symbol in place of ❯.
-typeset -A prompt_symbols=(polar '▲')
+typeset -A prompt_symbols=(polar 'λ')
 if [[ -n ${prompt_symbols[${HOST%%.*}]} ]]; then
   _starship_host="${XDG_CACHE_HOME:-$HOME/.cache}/starship/${HOST%%.*}.toml"
   if [[ ! -s $_starship_host || ~/.config/starship.toml -nt $_starship_host ]]; then
