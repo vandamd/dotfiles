@@ -1,5 +1,7 @@
 # Homebrew, for non-login shells too (ssh commands, T3 device hosts).
 [ -d /opt/homebrew/bin ] && export PATH="/opt/homebrew/bin:/opt/homebrew/sbin:$PATH"
+# OrbStack's docker CLI, likewise.
+[ -d "$HOME/.orbstack/bin" ] && export PATH="$PATH:$HOME/.orbstack/bin"
 
 # uv
 export PATH="$HOME/.local/bin:$PATH"
