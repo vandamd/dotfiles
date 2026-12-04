@@ -3,8 +3,9 @@ source ${ZIM_HOME}/init.zsh
 [[ -f ~/.secrets ]] && source ~/.secrets
 
 alias d="cd ~/Developer"
+alias dink='/Users/vandam/Developer/ink/scripts/ink'
 alias dev='proj ~/Developer true'
-alias c='proj ~/Developer'
+alias c='proj ~/Developer rex'
 alias y="cd ~/Year\ 5"
 alias o="open ."
 alias uni='proj ~/Year\ 5'
@@ -38,10 +39,147 @@ ts() {
   [[ -n "$selected" ]] && tmux attach -t "$selected" 2>/dev/null || tmux new -s "$selected"
 }
 
+_rex_cli() {
+  local rex_cli="${commands[rex]:-/Applications/Rex Beta.app/Contents/Helpers/Rex Server.rex/Contents/MacOS/rex}"
+  if [[ ! -x "$rex_cli" ]]; then
+    print -u2 'Rex CLI not found; open a terminal in Rex and try again.'
+    return 1
+  fi
+  print -r -- "$rex_cli"
+}
+
+# Print the session ID of the session holding this terminal if it is still an
+# untouched Rex default: a generated name, one default window, one shell pane.
+_rex_fresh_session() {
+  local rex_cli="$1" current current_label
+  [[ -n "$REX_BLOCK" ]] || return 1
+  # Rex no longer exports REX_SESSION; resolve the session from this block.
+  current=$("$rex_cli" session inspect "$REX_BLOCK" --json 2>/dev/null) || return 1
+  current_label=$(print -r -- "$current" | jq -r '.label') || return 1
+
+  # Rex's generated session names use these adjectives and places.
+  local -a default_adjectives=(
+    amber arid bold brave calm cosmic crisp dawn drifting dusty eager electric
+    fading floral gentle hidden humming icy lively lunar misty morning polished
+    quiet restless rolling shy silent solar sparkling still sunlit tidal twilight
+    wandering wispy
+  )
+  local -a default_places=(
+    atoll basin bay brook canyon cedar cliff cove dune ember fjord forest glade
+    harbour hollow lagoon meadow mesa moor orchard pine prairie reef ridge river
+    shoal sierra spire steppe summit thicket tundra valley willow alcove bluff
+    creek delta grotto isle marsh narrows oasis quarry savanna strait terrace vale
+  )
+  local default_name="^(${(j:|:)default_adjectives})-(${(j:|:)default_places})$"
+  [[ "$current_label" =~ "$default_name" ]] || return 1
+
+  print -r -- "$current" | jq -er --arg block "$REX_BLOCK" '
+    select(
+      (.windows | length) == 1 and
+      .windows[0].label == ("Window " + .windows[0].window_id[-8:]) and
+      (.windows[0].layers | length) == 1 and
+      (.windows[0].layers[0].blocks | length) == 1 and
+      .windows[0].layers[0].blocks[0].block_id == $block and
+      .windows[0].layers[0].blocks[0].flavor == "com.superlogical.terminal.shell"
+    ) | .session_id
+  ' 2>/dev/null
+}
+
+# Print the ID of the session labelled $2 on the server in $1 ("" for local).
+_rex_session_named() {
+  local rex_cli="$1" name="$2" server="$3"
+  local -a target=(); [[ -n "$server" ]] && target=(-S "$server")
+  "$rex_cli" "${target[@]}" ls --json | jq -r --arg name "$name" '
+    .sessions | map(select(.label == $name)) |
+    if length > 1 then error("Multiple Rex sessions are named \($name)")
+    else .[0].session_id // empty end
+  '
+}
+
+_rex_project() {
+  local project_dir="$1"
+  local session_name="${project_dir:t}"
+  local rex_cli session_id fresh_id created
+  rex_cli=$(_rex_cli) || return
+
+  session_id=$(_rex_session_named "$rex_cli" "$session_name") || return
+
+  if [[ -z "$session_id" ]] && fresh_id=$(_rex_fresh_session "$rex_cli"); then
+    cd -- "$project_dir" || return
+    "$rex_cli" session rename "$fresh_id" "$session_name"
+    return
+  fi
+
+  if [[ -z "$session_id" ]]; then
+    created=$("$rex_cli" new "$session_name" --cwd "$project_dir" --window Terminal --json) || return
+    session_id=$(print -r -- "$created" | jq -er '.session_id') || return
+  fi
+
+  "$rex_cli" do session.select "session_id=$session_id"
+}
+
+# p: pick a repo in ~/Developer on a remote Rex host (default polar) and open
+# a session for it there. A fresh default session here is closed afterwards,
+# the same way c replaces it.
+p() {
+  local host="${1:-polar}"
+  local rex_cli picker_session picker_block listing remote_dev selected
+  local session_id created local_label client_id fresh_id temp_session=""
+  rex_cli=$(_rex_cli) || return
+
+  # Rex lists remote directories through a terminal block on that host.
+  picker_block=$("$rex_cli" -S "$host" block ls --json 2>/dev/null | jq -r '
+    [.blocks[]? | select(.flavor == "com.superlogical.terminal.shell")][0] | .block_id // empty')
+  if [[ -n "$picker_block" ]]; then
+    picker_session=$("$rex_cli" -S "$host" session inspect "$picker_block" --json | jq -r '.session_id') || return
+  else
+    created=$("$rex_cli" -S "$host" new p-picker --json) || return
+    picker_session=$(print -r -- "$created" | jq -r '.session_id')
+    picker_block=$(print -r -- "$created" | jq -r '.initial_windows[0].block_ids[0]')
+    temp_session="$picker_session"
+  fi
+
+  listing=$("$rex_cli" -S "$host" api call -s "$picker_session" com.superlogical.terminal.list_dir \
+    "{\"block_id\":\"$picker_block\",\"args\":{\"path\":\"~/Developer\"}}") || {
+    [[ -n "$temp_session" ]] && "$rex_cli" -S "$host" kill "$temp_session"
+    return 1
+  }
+  remote_dev=$(print -r -- "$listing" | jq -r '.path')
+
+  selected=$(print -r -- "$listing" | jq -r '.entries[] | select(.name | startswith(".") | not) | .name' | sort -f | fzf \
+    --prompt "$host> " \
+    --preview-window=right,50%,border-left,noinfo \
+    --preview "'$rex_cli' -S '$host' api call -s '$picker_session' com.superlogical.terminal.list_dir \
+      '{\"block_id\":\"$picker_block\",\"args\":{\"path\":\"$remote_dev/'{}'\",\"files\":true}}' 2>/dev/null |
+      jq -r '.entries | sort_by(.file // false, .name)[] | if .file then .name else .name + \"/\" end'")
+  [[ -n "$temp_session" ]] && "$rex_cli" -S "$host" kill "$temp_session" >/dev/null
+  [[ -n "$selected" ]] || return
+
+  session_id=$(_rex_session_named "$rex_cli" "$selected" "$host") || return
+  if [[ -z "$session_id" ]]; then
+    created=$("$rex_cli" -S "$host" new "$selected" --cwd "$remote_dev/$selected" --window Terminal --json) || return
+    session_id=$(print -r -- "$created" | jq -er '.session_id') || return
+  fi
+
+  # Show it in this Mac's Rex app, which is also a client of the remote host.
+  local_label=$("$rex_cli" client ls --json | jq -r '[.clients[] | select(.info.kind == "app")][0].info.label // empty')
+  client_id=$("$rex_cli" -S "$host" client ls --json | jq -r --arg label "$local_label" '
+    [.clients[] | select(.info.kind == "app" and .info.label == $label)][0].client_id // empty')
+  if [[ -z "$client_id" ]]; then
+    print -u2 "p: opened $selected on $host, but this Mac's Rex app isn't connected to $host to show it."
+    return 1
+  fi
+
+  fresh_id=$(_rex_fresh_session "$rex_cli")
+  "$rex_cli" -S "$host" -C "$client_id" do session.select "session_id=$session_id" || return
+  [[ -n "$fresh_id" ]] && "$rex_cli" kill "$fresh_id"
+}
+
 proj() {
   local base_dir="${1:-$HOME/Developer}"
-  local open_editor="${2:-false}"
-  local selected=$(ls -1 "$base_dir" | fzf \
+  local action="${2:-cd}"
+  local selected
+  selected=$(printf '%s\n' "$base_dir"/*(N/:t) | fzf \
     --preview-window=right,50%,border-left,noinfo \
     --preview "bash -c '
       dir=\"$base_dir/\$1\"
@@ -80,8 +218,17 @@ proj() {
           cat \"\$readme\"
         fi
       fi
-    ' _ {}")
-  [[ -n "$selected" ]] && cd "$base_dir/$selected" && [[ "$open_editor" == "true" ]] && nvim .
+    ' _ {}") || return
+  [[ -n "$selected" ]] || return
+
+  if [[ "$action" == rex ]]; then
+    _rex_project "$base_dir/$selected"
+  else
+    cd "$base_dir/$selected" || return
+    if [[ "$action" == true ]]; then
+      nvim .
+    fi
+  fi
 }
 
 apk() {
@@ -93,6 +240,7 @@ apk() {
 
 stty -ixon
 bindkey -s '^S' 'ts\n'
+source <(fzf --zsh)
 
 [ -s "/Users/vandam/.bun/_bun" ] && source "/Users/vandam/.bun/_bun"
 export EDITOR=nvim
@@ -106,3 +254,37 @@ export PATH="$PATH:$ANDROID_HOME/platform-tools"
 export PATH="$PATH:/Users/vandam/.lmstudio/bin"
 export PATH="/Applications/Blender.app/Contents/MacOS:$PATH"
 export PATH="/usr/local/texlive/2026basic/bin/universal-darwin:$PATH"
+
+autoload -Uz add-zsh-hook
+add-zsh-hook -d precmd git-info
+add-zsh-hook -d precmd duration-info-precmd
+add-zsh-hook -d preexec duration-info-preexec
+eval "$(starship init zsh)"
+
+setopt EXTENDED_HISTORY
+
+_clear_screen_and_refresh_prompt() {
+  print -rn -- $'\e[3J'
+  zle reset-prompt
+  zle .clear-screen
+}
+zle -N _clear_screen_and_refresh_prompt
+bindkey -M emacs '^L' _clear_screen_and_refresh_prompt
+bindkey -M viins '^L' _clear_screen_and_refresh_prompt
+bindkey -M vicmd '^L' _clear_screen_and_refresh_prompt
+
+zing() {
+  local binary="/Users/vandam/Developer/zing/zig-out/bin/zing"
+
+  if [[ ! -x "$binary" ]]; then
+    print -u2 "zing: no built app found at $binary"
+    return 1
+  fi
+
+  pkill -x zing >/dev/null 2>&1 || true
+  "$binary" >| /dev/null 2>&1 &!
+}
+
+# Vite+ bin (https://viteplus.dev)
+[ -f "$HOME/.vite-plus/env" ] && . "$HOME/.vite-plus/env"
+export PATH=$PATH:$HOME/.maestro/bin

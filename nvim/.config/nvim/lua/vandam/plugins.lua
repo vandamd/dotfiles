@@ -35,8 +35,34 @@ local function preload_fff()
 end
 
 local function setup_theme()
-    vim.opt.background = "dark"
-    vim.cmd("colorscheme sakura")
+    local theme = require("osc-colors")
+    local apply = theme.apply
+    theme.apply = function(palette)
+        -- Changing background resets highlights, so set it before applying colours.
+        if palette then
+            vim.opt.background = palette.variant
+        end
+        apply(palette)
+    end
+
+    theme.setup({
+        mapping = "base16",
+        refresh_on = { "UIEnter", "FocusGained" },
+    })
+
+    local last_background
+    vim.api.nvim_create_autocmd("TermResponse", {
+        group = vim.api.nvim_create_augroup("vandam-theme-sync", { clear = true }),
+        desc = "Refresh the palette when Ghostty reports a background change",
+        callback = function(event)
+            local sequence = event.data and event.data.sequence
+            local background = sequence and sequence:match("^\027%]11;(.+)")
+            if background and background ~= last_background then
+                last_background = background
+                vim.schedule(theme.refresh)
+            end
+        end,
+    })
 end
 
 local function setup_oil()
@@ -198,11 +224,25 @@ local function setup_surround()
 end
 
 local function setup_treesitter()
-    require("nvim-treesitter.configs").setup({
-        ensure_installed = { "javascript", "c", "lua", "rust", "c_sharp", "python" },
-        sync_install = false,
-        highlight = { enable = true },
-        indent = { enable = true },
+    require("nvim-treesitter").install({
+        "javascript",
+        "c",
+        "lua",
+        "rust",
+        "c_sharp",
+        "python",
+        "zig",
+        "markdown",
+        "markdown_inline",
+    })
+
+    vim.api.nvim_create_autocmd("FileType", {
+        group = vim.api.nvim_create_augroup("vandam-treesitter", { clear = true }),
+        callback = function()
+            if pcall(vim.treesitter.start) then
+                vim.bo.indentexpr = "v:lua.require'nvim-treesitter'.indentexpr()"
+            end
+        end,
     })
 end
 
@@ -292,7 +332,7 @@ end
 local function setup_lualine()
     require("lualine").setup({
         options = {
-            theme = "everforest",
+            theme = "osc-colors",
             icons_enabled = false,
             component_separators = "",
             section_separators = "",
@@ -311,6 +351,16 @@ local function setup_lualine()
 end
 
 local function setup_fff()
+    local grep_renderer = require("fff.picker_ui.grep_renderer")
+    local render_line = grep_renderer.render_line
+    grep_renderer.render_line = function(item, ctx, item_idx)
+        -- NUL bytes become Blobs in Vim functions; spaces preserve match byte offsets.
+        if type(item.line_content) == "string" then
+            item.line_content = item.line_content:gsub("%z", " ")
+        end
+        return render_line(item, ctx, item_idx)
+    end
+
     vim.keymap.set("n", "<leader>pf", function()
         require("fff").find_files()
     end, { desc = "Find files" })
@@ -338,10 +388,6 @@ local function setup_gitsigns()
         },
         numhl = true,
     })
-
-    vim.api.nvim_set_hl(0, "GitSignsAddNr", { fg = "#7fb370", bg = "#2d3d2f", bold = true })
-    vim.api.nvim_set_hl(0, "GitSignsChangeNr", { fg = "#7fa9c4", bg = "#2d3a3d", bold = true })
-    vim.api.nvim_set_hl(0, "GitSignsDeleteNr", { fg = "#d78787", bg = "#3d2d2f", bold = true })
 end
 
 local function setup_lsp()

@@ -1,0 +1,75 @@
+"$schema" = 'https://starship.rs/config-schema.json'
+add_newline = true
+format = '$username$hostname$directory$git_branch$git_commit$git_state$git_status$python$jobs$cmd_duration$status$line_break$character'
+
+[directory]
+style = 'bold blue'
+format = '[$path]($style)[$read_only]($read_only_style) '
+truncation_length = 0
+truncate_to_repo = true
+read_only = ' ro'
+
+[git_branch]
+format = '[$branch]($style) '
+style = 'purple'
+
+[git_commit]
+format = '[@$hash]($style) '
+style = 'purple'
+
+[git_state]
+format = '[$state( $progress_current/$progress_total)]($style) '
+style = 'bold yellow'
+
+[git_status]
+format = '([\[$all_status$ahead_behind\]]($style) )'
+style = 'yellow'
+conflicted = '='
+untracked = '?'
+stashed = '\$'
+modified = '!'
+staged = '+'
+renamed = '~'
+deleted = 'x'
+ahead = '↑${count}'
+behind = '↓${count}'
+diverged = '↑${ahead_count}↓${behind_count}'
+
+[python]
+format = '[venv:$virtualenv]($style) '
+style = 'cyan'
+detect_extensions = []
+detect_files = []
+detect_folders = []
+
+[cmd_duration]
+min_time = 3000
+format = '[$duration]($style) '
+style = 'yellow'
+
+[status]
+disabled = false
+format = '[exit:$status]($style) '
+style = 'bold red'
+
+[jobs]
+symbol = 'jobs:'
+format = '[$symbol$number]($style) '
+number_threshold = 1
+style = 'cyan'
+
+[username]
+format = '[$user]($style)@'
+style_user = 'yellow'
+style_root = 'bold red'
+show_always = false
+
+[hostname]
+format = '[$hostname]($style) '
+style = 'yellow'
+ssh_only = true
+
+[character]
+success_symbol = '[❯](bold green)'
+error_symbol = '[❯](bold red)'
+vimcmd_symbol = '[❮](bold purple)'

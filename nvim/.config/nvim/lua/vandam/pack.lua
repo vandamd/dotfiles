@@ -37,14 +37,14 @@ vim.api.nvim_create_autocmd("PackChanged", {
 plugins.preload()
 
 vim.pack.add({
-    gh("anAcc22/sakura.nvim"),
-    gh("xiyaowong/transparent.nvim"),
+    gh("shatur/neovim-ayu"),
+    gh("GooseRooster/osc-colors.nvim"),
     gh("rktjmp/lush.nvim"),
     gh("stevearc/oil.nvim"),
     gh("echasnovski/mini.icons"),
     gh("numToStr/Comment.nvim"),
     gh("echasnovski/mini.surround"),
-    { src = gh("nvim-treesitter/nvim-treesitter"), version = "master" },
+    { src = gh("nvim-treesitter/nvim-treesitter"), version = "main" },
     gh("L3MON4D3/LuaSnip"),
     gh("hrsh7th/nvim-cmp"),
     gh("abecodes/tabout.nvim"),
