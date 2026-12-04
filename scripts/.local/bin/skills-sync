@@ -1,0 +1,100 @@
+#!/bin/zsh -f
+# Keeps ~/.agents/skills (Claude + Codex skills) in sync across machines through
+# the dotfiles repo, and links each skill into ~/.claude/skills for Claude Code.
+# Codex reads ~/.agents/skills itself.
+#
+#   skills-sync            commit local skill changes, pull, push, relink
+#   skills-sync --link     only refresh ~/.claude/skills links
+#   skills-sync --install  install the launchd agent (runs on change + every 10 min)
+#   skills-sync --uninstall
+emulate -L zsh
+setopt err_return pipe_fail extended_glob
+export PATH="/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+
+repo=$HOME/Developer/dotfiles
+skills=$HOME/.agents/skills
+claude=$HOME/.claude/skills
+label=com.vandam.skills-sync
+plist=$HOME/Library/LaunchAgents/$label.plist
+log=$HOME/Library/Logs/skills-sync.log
+
+say() { print -r -- "$(date '+%F %T') $*" >> $log; [[ -t 1 ]] && print -r -- "$*"; return 0; }
+
+# Link every skill into ~/.claude/skills; drop links whose skill is gone.
+# Real directories already in ~/.claude/skills (e.g. claude.ai's "synced") are left alone.
+link() {
+  mkdir -p $claude
+  local dir name target
+  for dir in $skills/*(N/); do
+    name=${dir:t}; target=../../.agents/skills/$name
+    if [[ -L $claude/$name ]]; then
+      [[ $(readlink $claude/$name) == $target ]] || ln -sfn $target $claude/$name
+    elif [[ ! -e $claude/$name ]]; then
+      ln -s $target $claude/$name
+    fi
+  done
+  for dir in $claude/*(N@); do
+    [[ $(readlink $dir) == ../../.agents/skills/* && ! -e $dir ]] && rm $dir
+  done
+  return 0
+}
+
+sync() {
+  # One run at a time; a lock older than 10 minutes is from a run that died.
+  local lock=${TMPDIR:-/tmp}/skills-sync.lock
+  if ! mkdir $lock 2>/dev/null; then
+    [[ -n $lock(#qNmm+10) ]] || return 0
+    rm -rf $lock; mkdir $lock
+  fi
+  trap "rm -rf $lock" EXIT
+
+  cd $repo
+  sleep 2  # let an install that triggered this run finish writing
+  if [[ -n $(git status --porcelain -- agents) ]]; then
+    git add -A -- agents
+    git commit -q -m "skills: sync from ${HOST%%.*}" -- agents
+    say "committed local skill changes"
+  fi
+
+  git fetch -q origin 2>>$log || { say "fetch failed (offline?)"; return 0; }
+  local upstream=$(git rev-parse @{u}) base=$(git merge-base HEAD @{u})
+  if [[ $upstream != $base ]]; then
+    if git pull -q --rebase --autostash 2>>$log; then say "pulled $(git rev-parse --short HEAD)"
+    else git rebase --abort 2>/dev/null; say "pull failed; left the repo as it was"; return 1; fi
+  fi
+  if [[ $(git rev-parse HEAD) != $(git rev-parse @{u}) ]]; then
+    git push -q 2>>$log && say "pushed" || say "push failed"
+  fi
+  link
+}
+
+install() {
+  mkdir -p ${plist:h} ${log:h}
+  cat > $plist <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>Label</key><string>$label</string>
+  <key>ProgramArguments</key><array><string>$HOME/.local/bin/skills-sync</string></array>
+  <key>WatchPaths</key><array><string>${skills:A}</string></array>
+  <key>StartInterval</key><integer>600</integer>
+  <key>ThrottleInterval</key><integer>30</integer>
+  <key>RunAtLoad</key><true/>
+  <key>ProcessType</key><string>Background</string>
+  <key>LowPriorityIO</key><true/>
+  <key>Nice</key><integer>10</integer>
+  <key>StandardErrorPath</key><string>$log</string>
+</dict></plist>
+EOF
+  launchctl bootout gui/$UID/$label 2>/dev/null || true
+  launchctl bootstrap gui/$UID $plist
+  print "installed $label (watching ${skills:A}, every 10 min); log: $log"
+}
+
+case $1 in
+  --link) link ;;
+  --install) install ;;
+  --uninstall) launchctl bootout gui/$UID/$label 2>/dev/null; rm -f $plist; print "removed $label" ;;
+  "") sync ;;
+  *) print -u2 "usage: skills-sync [--link|--install|--uninstall]"; exit 2 ;;
+esac

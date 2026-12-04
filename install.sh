@@ -26,7 +26,9 @@ printf "Setting macOS preferences\n"
 ./.macos
 
 printf "Stow dotfiles\n"
-stow -t ~/ --adopt --no-folding zsh nvim starship
+stow -t ~/ --adopt --no-folding zsh nvim starship scripts
+stow -t ~/ agents
+~/.local/bin/skills-sync --install
 
 printf "Installing Zim\n"
 curl -fsSL https://raw.githubusercontent.com/zimfw/install/master/install.zsh | zsh

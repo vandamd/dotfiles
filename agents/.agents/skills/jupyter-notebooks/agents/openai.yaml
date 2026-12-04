@@ -1,0 +1,4 @@
+interface:
+  display_name: "Jupyter Notebooks"
+  short_description: "Inspect and edit notebook cells safely"
+  default_prompt: "Use $jupyter-notebooks to inspect or edit this Jupyter notebook."

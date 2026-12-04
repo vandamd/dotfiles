@@ -1,0 +1,6 @@
+interface:
+  display_name: "Implement"
+  short_description: "Research, decide, implement, verify, and review"
+  default_prompt: "Use $implement to research and implement this change with a decision checkpoint."
+policy:
+  allow_implicit_invocation: false

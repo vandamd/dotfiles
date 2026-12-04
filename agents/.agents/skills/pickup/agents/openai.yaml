@@ -1,0 +1,4 @@
+interface:
+  display_name: "Pickup Issue"
+  short_description: "Grill and document a GitHub issue"
+  default_prompt: "Use $pickup to pick up issue #4, clear unrelated decisions, and grill the requested scope."
