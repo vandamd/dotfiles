@@ -263,10 +263,8 @@ add-zsh-hook -d preexec duration-info-preexec
 typeset -A prompt_symbols=(polar 'λ')
 if [[ -n ${prompt_symbols[${HOST%%.*}]} ]]; then
   _starship_host="${XDG_CACHE_HOME:-$HOME/.cache}/starship/${HOST%%.*}.toml"
-  if [[ ! -s $_starship_host || ~/.config/starship.toml -nt $_starship_host ]]; then
-    mkdir -p ${_starship_host:h}
-    sed "s/❯/${prompt_symbols[${HOST%%.*}]}/" ~/.config/starship.toml >| $_starship_host
-  fi
+  mkdir -p ${_starship_host:h}
+  sed "s/❯/${prompt_symbols[${HOST%%.*}]}/" ~/.config/starship.toml >| $_starship_host
   export STARSHIP_CONFIG=$_starship_host
   unset _starship_host
 fi
