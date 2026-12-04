@@ -122,49 +122,44 @@ _rex_project() {
 # a session for it there. A fresh default session here is closed afterwards,
 # the same way c replaces it.
 p() {
+  emulate -L zsh
+  setopt no_monitor no_notify
   local host="${1:-polar}"
-  local rex_cli picker_session picker_block listing remote_dev selected
-  local session_id created local_label client_id fresh_id temp_session=""
+  local rex_cli selected session_id created client_id fresh_id remote_dev bg
+  local fetch="$HOME/.config/zsh/p-fetch"
+  local cache="${XDG_CACHE_HOME:-$HOME/.cache}/p/$host"
   rex_cli=$(_rex_cli) || return
+  mkdir -p "${cache:h}"
 
-  # Rex lists remote directories through a terminal block on that host.
-  picker_block=$("$rex_cli" -S "$host" block ls --json 2>/dev/null | jq -r '
-    [.blocks[]? | select(.flavor == "com.superlogical.terminal.shell")][0] | .block_id // empty')
-  if [[ -n "$picker_block" ]]; then
-    picker_session=$("$rex_cli" -S "$host" session inspect "$picker_block" --json | jq -r '.session_id') || return
-  else
-    created=$("$rex_cli" -S "$host" new p-picker --json) || return
-    picker_session=$(print -r -- "$created" | jq -r '.session_id')
-    picker_block=$(print -r -- "$created" | jq -r '.initial_windows[0].block_ids[0]')
-    temp_session="$picker_session"
-  fi
+  # While fzf is open, look up the host's sessions and which of its clients is
+  # this Mac's Rex app, so nothing is left to fetch after the pick.
+  {
+    "$rex_cli" -S "$host" ls --json >| "$cache.sessions" 2>/dev/null
+    local label=$("$rex_cli" client ls --json | jq -r '[.clients[] | select(.info.kind == "app")][0].info.label // empty')
+    "$rex_cli" -S "$host" client ls --json | jq -r --arg label "$label" '
+      [.clients[] | select(.info.kind == "app" and .info.label == $label)][0].client_id // empty' >| "$cache.client"
+  } &
+  bg=$!
 
-  listing=$("$rex_cli" -S "$host" api call -s "$picker_session" com.superlogical.terminal.list_dir \
-    "{\"block_id\":\"$picker_block\",\"args\":{\"path\":\"~/Developer\"}}") || {
-    [[ -n "$temp_session" ]] && "$rex_cli" -S "$host" kill "$temp_session"
-    return 1
-  }
-  remote_dev=$(print -r -- "$listing" | jq -r '.path')
-
-  selected=$(print -r -- "$listing" | jq -r '.entries[] | select(.name | startswith(".") | not) | .name' | sort -f | fzf \
+  # Show the cached list at once; replace it when the fresh listing arrives.
+  local cached="$cache.list"; [[ -r "$cached" ]] || cached=/dev/null
+  selected=$(fzf < "$cached" \
     --prompt "$host> " \
+    --bind "start:reload-sync:zsh -f '$fetch' list '$host'" \
     --preview-window=right,50%,border-left,noinfo \
-    --preview "'$rex_cli' -S '$host' api call -s '$picker_session' com.superlogical.terminal.list_dir \
-      '{\"block_id\":\"$picker_block\",\"args\":{\"path\":\"$remote_dev/'{}'\",\"files\":true}}' 2>/dev/null |
-      jq -r '.entries | sort_by(.file // false, .name)[] | if .file then .name else .name + \"/\" end'")
-  [[ -n "$temp_session" ]] && "$rex_cli" -S "$host" kill "$temp_session" >/dev/null
-  [[ -n "$selected" ]] || return
+    --preview "zsh -f '$fetch' preview '$host' {}")
+  [[ -n "$selected" ]] || { wait $bg; return; }
+  wait $bg
 
-  session_id=$(_rex_session_named "$rex_cli" "$selected" "$host") || return
+  session_id=$(jq -r --arg name "$selected" '
+    [.sessions[] | select(.label == $name)][0].session_id // empty' "$cache.sessions" 2>/dev/null)
   if [[ -z "$session_id" ]]; then
+    remote_dev=$(<"$cache.path")
     created=$("$rex_cli" -S "$host" new "$selected" --cwd "$remote_dev/$selected" --window Terminal --json) || return
     session_id=$(print -r -- "$created" | jq -er '.session_id') || return
   fi
 
-  # Show it in this Mac's Rex app, which is also a client of the remote host.
-  local_label=$("$rex_cli" client ls --json | jq -r '[.clients[] | select(.info.kind == "app")][0].info.label // empty')
-  client_id=$("$rex_cli" -S "$host" client ls --json | jq -r --arg label "$local_label" '
-    [.clients[] | select(.info.kind == "app" and .info.label == $label)][0].client_id // empty')
+  client_id=$(<"$cache.client")
   if [[ -z "$client_id" ]]; then
     print -u2 "p: opened $selected on $host, but this Mac's Rex app isn't connected to $host to show it."
     return 1
@@ -172,6 +167,10 @@ p() {
 
   fresh_id=$(_rex_fresh_session "$rex_cli")
   "$rex_cli" -S "$host" -C "$client_id" do session.select "session_id=$session_id" || return
+  if [[ -r "$cache.picker" ]]; then
+    "$rex_cli" -S "$host" kill "$(<"$cache.picker")" >/dev/null 2>&1
+    command rm -f "$cache.picker" "$cache.block"
+  fi
   [[ -n "$fresh_id" ]] && "$rex_cli" kill "$fresh_id"
 }
 
@@ -259,6 +258,18 @@ autoload -Uz add-zsh-hook
 add-zsh-hook -d precmd git-info
 add-zsh-hook -d precmd duration-info-precmd
 add-zsh-hook -d preexec duration-info-preexec
+# Per-machine prompt symbol. Starship has no includes, so build a copy of the
+# shared config with this machine's symbol in place of ❯.
+typeset -A prompt_symbols=(polar '▲')
+if [[ -n ${prompt_symbols[${HOST%%.*}]} ]]; then
+  _starship_host="${XDG_CACHE_HOME:-$HOME/.cache}/starship/${HOST%%.*}.toml"
+  if [[ ! -s $_starship_host || ~/.config/starship.toml -nt $_starship_host ]]; then
+    mkdir -p ${_starship_host:h}
+    sed "s/❯/${prompt_symbols[${HOST%%.*}]}/" ~/.config/starship.toml >| $_starship_host
+  fi
+  export STARSHIP_CONFIG=$_starship_host
+  unset _starship_host
+fi
 eval "$(starship init zsh)"
 
 setopt EXTENDED_HISTORY

@@ -1,0 +1,57 @@
+#!/bin/zsh -f
+# Helper for p (see .zshrc): lists ~/Developer on a Rex host through a terminal
+# block there, caching the result so p can show it instantly next time.
+#   p-fetch list HOST       print repo names, refresh the cache
+#   p-fetch preview HOST NAME  print the contents of one repo
+emulate -L zsh
+local mode=$1 host=$2 rex_cli=${commands[rex]:-rex}
+local cache=${XDG_CACHE_HOME:-$HOME/.cache}/p/$host
+mkdir -p ${cache:h}
+
+_list_dir() { # block path files
+  "$rex_cli" -S "$host" api call -s "$1" com.superlogical.terminal.list_dir \
+    "{\"block_id\":\"$1\",\"args\":{\"path\":\"$2\",\"files\":$3}}" 2>/dev/null
+}
+
+# If the host can't be listed, keep showing the cached list rather than nothing.
+_fail() {
+  [[ -r $cache.list ]] && cat $cache.list
+  exit 0
+}
+
+case $mode in
+  list)
+    local block listing
+    [[ -r $cache.block ]] && block=$(<$cache.block)
+    if [[ -n $block ]]; then listing=$(_list_dir "$block" "~/Developer" false); fi
+    if [[ -z $listing ]]; then
+      # Cached block is gone: find any terminal on the host, or make one.
+      local sid
+      block=""
+      for sid in $("$rex_cli" -S "$host" ls --json 2>/dev/null | jq -r '.sessions[]?.session_id'); do
+        block=$("$rex_cli" -S "$host" session inspect "$sid" --json 2>/dev/null | jq -r '
+          [.windows[].layers[].blocks[]? | select(.flavor == "com.superlogical.terminal.shell")][0].block_id // empty')
+        [[ -n $block ]] && break
+      done
+      if [[ -z $block ]]; then
+        local created
+        created=$("$rex_cli" -S "$host" new p-picker --json) || _fail
+        block=$(print -r -- "$created" | jq -r '.initial_windows[0].block_ids[0]')
+        # p closes this temporary session once a repo is picked.
+        print -r -- "$created" | jq -r '.session_id' >| $cache.picker
+      fi
+      listing=$(_list_dir "$block" "~/Developer" false)
+      [[ -n $listing ]] || _fail
+    fi
+    print -r -- "$block" >| $cache.block
+    print -r -- "$listing" | jq -r '.path' >| $cache.path
+    print -r -- "$listing" | jq -r '.entries[] | select(.name | startswith(".") | not) | .name' |
+      sort -f >| $cache.list.tmp && mv -f $cache.list.tmp $cache.list
+    cat $cache.list
+    ;;
+  preview)
+    local block=$(<$cache.block) dev=$(<$cache.path)
+    _list_dir "$block" "$dev/$3" true |
+      jq -r '.entries | sort_by(.file // false, .name)[] | if .file then .name else .name + "/" end'
+    ;;
+esac
