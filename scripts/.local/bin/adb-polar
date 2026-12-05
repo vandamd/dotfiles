@@ -1,0 +1,35 @@
+#!/bin/zsh -f
+# Lets polar use the Android devices plugged into this Mac.
+# Tunnels this Mac's adb server to polar (polar port 15037) and polar's dev
+# servers back here, so the phone's `adb reverse` ports reach polar. Ctrl-C stops it.
+#
+#   adb-polar              forward Metro (8081)
+#   adb-polar 8081 3000    forward these polar ports instead
+#
+# On polar, `phone <cmd>` runs a command against these devices (see .zshrc).
+emulate -L zsh
+setopt err_return
+export PATH="/opt/homebrew/bin:$PATH"
+
+host=${ADB_POLAR_HOST:-polar}
+ports=(${@:-8081})
+
+adb start-server
+# A `phone adb ...` run on polar while the tunnel was down starts a stray adb
+# server on 15037 there, which would block the tunnel.
+ssh $host "pkill -f 'adb -L tcp:15037'" || true
+
+forwards=(-R 15037:localhost:5037)
+for port in $ports; do
+  if lsof -nP -iTCP:$port -sTCP:LISTEN >/dev/null 2>&1; then
+    print -u2 "skipping $port: something on this Mac already listens on it"
+  else
+    forwards+=(-L ${port}:localhost:${port})
+  fi
+done
+
+devices=$(adb devices | awk 'NR > 1 && $2 == "device" { print $1 }')
+print "devices: ${${devices//$'\n'/, }:-none yet}"
+print "tunnelling to $host; Ctrl-C to stop"
+exec ssh -N -o ExitOnForwardFailure=yes -o ServerAliveInterval=15 -o ServerAliveCountMax=3 \
+  $forwards $host

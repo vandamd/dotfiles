@@ -250,6 +250,24 @@ export ANDROID_NDK_HOME="/opt/homebrew/share/android-ndk"
 export PATH="$BUN_INSTALL/bin:$PATH"
 export PATH="$PATH:$ANDROID_HOME/emulator"
 export PATH="$PATH:$ANDROID_HOME/platform-tools"
+
+# Devices plugged into the MacBook, reached through `adb-polar` running there.
+# `phone <cmd>` runs one command against them; `phone` switches this shell over,
+# `phone off` switches back.
+phone() {
+  if [[ $1 == off ]]; then
+    unset ANDROID_ADB_SERVER_PORT; print "adb: polar's own devices"; return
+  fi
+  if ! nc -z 127.0.0.1 15037 2>/dev/null; then
+    print -u2 "no tunnel: run adb-polar on the MacBook"; return 1
+  fi
+  if (( $# )); then
+    ANDROID_ADB_SERVER_PORT=15037 "$@"
+  else
+    export ANDROID_ADB_SERVER_PORT=15037; print "adb: MacBook devices"
+    adb devices | tail -n +2
+  fi
+}
 export PATH="$PATH:/Users/vandam/.lmstudio/bin"
 export PATH="/Applications/Blender.app/Contents/MacOS:$PATH"
 export PATH="/usr/local/texlive/2026basic/bin/universal-darwin:$PATH"
