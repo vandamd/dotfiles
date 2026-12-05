@@ -1,35 +1,64 @@
 #!/bin/zsh -f
-# Lets polar use the Android devices plugged into this Mac.
-# Tunnels this Mac's adb server to polar (polar port 15037) and polar's dev
-# servers back here, so the phone's `adb reverse` ports reach polar. Ctrl-C stops it.
+# Lets polar use the Android devices plugged into this Mac: tunnels this Mac's
+# adb server to polar (port 15037 there), and polar's Metro (8081) back here so
+# the phone's `adb reverse` reaches it. Polar's shells switch to it whenever the
+# tunnel is up (see .zshrc).
 #
-#   adb-polar              forward Metro (8081)
-#   adb-polar 8081 3000    forward these polar ports instead
-#
-# On polar, `phone <cmd>` runs a command against these devices (see .zshrc).
+#   adb-polar              run the tunnel in the foreground
+#   adb-polar --install    keep it up with a launchd agent
+#   adb-polar --uninstall
 emulate -L zsh
 setopt err_return
-export PATH="/opt/homebrew/bin:$PATH"
+export PATH="/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 
-host=${ADB_POLAR_HOST:-polar}
-ports=(${@:-8081})
+host=polar
+ports=(8081)
+label=com.vandam.adb-polar
+plist=$HOME/Library/LaunchAgents/$label.plist
+log=$HOME/Library/Logs/adb-polar.log
 
-adb start-server
-# A `phone adb ...` run on polar while the tunnel was down starts a stray adb
-# server on 15037 there, which would block the tunnel.
-ssh $host "pkill -f 'adb -L tcp:15037'" || true
+tunnel() {
+  adb start-server
+  # Free 15037 on polar: a session that died without polar noticing still holds
+  # it, as does an adb server a shell there started while the tunnel was down.
+  ssh -o BatchMode=yes -o ConnectTimeout=10 $host \
+    'pids=$(lsof -t -iTCP:15037 -sTCP:LISTEN); [ -z "$pids" ] || kill $pids' || return 1
 
-forwards=(-R 15037:localhost:5037)
-for port in $ports; do
-  if lsof -nP -iTCP:$port -sTCP:LISTEN >/dev/null 2>&1; then
-    print -u2 "skipping $port: something on this Mac already listens on it"
-  else
-    forwards+=(-L ${port}:localhost:${port})
-  fi
-done
+  local forwards=(-R 15037:localhost:5037) port
+  for port in $ports; do
+    if lsof -nP -iTCP:$port -sTCP:LISTEN >/dev/null 2>&1; then
+      print -u2 "$(date '+%F %T') not forwarding $port: something here already listens on it"
+    else
+      forwards+=(-L ${port}:localhost:${port})
+    fi
+  done
+  exec ssh -N -o BatchMode=yes -o ExitOnForwardFailure=yes \
+    -o ServerAliveInterval=10 -o ServerAliveCountMax=3 $forwards $host
+}
 
-devices=$(adb devices | awk 'NR > 1 && $2 == "device" { print $1 }')
-print "devices: ${${devices//$'\n'/, }:-none yet}"
-print "tunnelling to $host; Ctrl-C to stop"
-exec ssh -N -o ExitOnForwardFailure=yes -o ServerAliveInterval=15 -o ServerAliveCountMax=3 \
-  $forwards $host
+install() {
+  mkdir -p ${plist:h} ${log:h}
+  cat > $plist <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>Label</key><string>$label</string>
+  <key>ProgramArguments</key><array><string>$HOME/.local/bin/adb-polar</string></array>
+  <key>KeepAlive</key><true/>
+  <key>RunAtLoad</key><true/>
+  <key>ThrottleInterval</key><integer>15</integer>
+  <key>ProcessType</key><string>Background</string>
+  <key>StandardErrorPath</key><string>$log</string>
+</dict></plist>
+EOF
+  launchctl bootout gui/$UID/$label 2>/dev/null || true
+  launchctl bootstrap gui/$UID $plist
+  print "installed $label; log: $log"
+}
+
+case $1 in
+  --install) install ;;
+  --uninstall) launchctl bootout gui/$UID/$label 2>/dev/null; rm -f $plist; print "removed $label" ;;
+  "") tunnel ;;
+  *) print -u2 "usage: adb-polar [--install|--uninstall]"; exit 2 ;;
+esac
