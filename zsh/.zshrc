@@ -251,21 +251,20 @@ export PATH="$BUN_INSTALL/bin:$PATH"
 export PATH="$PATH:$ANDROID_HOME/emulator"
 export PATH="$PATH:$ANDROID_HOME/platform-tools"
 
-# On polar, adb uses the MacBook's adb server (its plugged-in devices) whenever
-# the MacBook's `adb-polar` tunnel is up, checked at every prompt. `adb-local`
-# runs adb against polar's own server: emulators and anything plugged into polar.
-if [[ ${HOST%%.*} == polar ]]; then
-  zmodload zsh/net/tcp; autoload -Uz add-zsh-hook
-  _adb_macbook() {
-    if ztcp 127.0.0.1 15037 2>/dev/null; then
-      ztcp -c $REPLY; export ANDROID_ADB_SERVER_PORT=15037
-    else
-      unset ANDROID_ADB_SERVER_PORT
-    fi
-  }
-  add-zsh-hook precmd _adb_macbook
-  adb-local() { ANDROID_ADB_SERVER_PORT=5037 adb "$@" }
-fi
+# adb uses the MacBook's adb server (its plugged-in devices) whenever the
+# MacBook's `adb-polar` tunnel ends here, checked at every prompt. Only polar
+# ever has it; elsewhere the check fails instantly. `adb-local` runs adb against
+# this machine's own server: emulators and anything plugged into polar.
+zmodload zsh/net/tcp; autoload -Uz add-zsh-hook
+_adb_macbook() {
+  if ztcp 127.0.0.1 15037 2>/dev/null; then
+    ztcp -c $REPLY; export ANDROID_ADB_SERVER_PORT=15037
+  elif [[ $ANDROID_ADB_SERVER_PORT == 15037 ]]; then
+    unset ANDROID_ADB_SERVER_PORT
+  fi
+}
+add-zsh-hook precmd _adb_macbook
+adb-local() { ANDROID_ADB_SERVER_PORT=5037 adb "$@" }
 export PATH="$PATH:/Users/vandam/.lmstudio/bin"
 export PATH="/Applications/Blender.app/Contents/MacOS:$PATH"
 export PATH="/usr/local/texlive/2026basic/bin/universal-darwin:$PATH"
