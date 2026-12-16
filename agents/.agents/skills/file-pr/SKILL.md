@@ -38,6 +38,10 @@ command output, temporary test run before cleanup, scenario run, or
 before/after captures). When no permanent test cleared the repo's bar, write
 `Tests kept: none` and show the proof instead.
 
+When creating or updating a PR, keep the title and description free of
+model, agent and harness attribution. Omit automated authorship and review
+credits, including any review footer suggested by another skill.
+
 Before submission, check the title, description, quotes, and attachments for
 secrets and private details.
 
