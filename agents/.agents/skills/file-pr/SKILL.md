@@ -33,6 +33,11 @@ GOOD
 
 > ✅ My "new worktree" default was ignored when starting new threads on existing worktrees. Super unintuitive. Now your preferences always apply.
 
+Include a brief Verification section stating how you proved the change (repro
+command output, temporary test run before cleanup, scenario run, or
+before/after captures). When no permanent test cleared the repo's bar, write
+`Tests kept: none` and show the proof instead.
+
 Before submission, check the title, description, quotes, and attachments for
 secrets and private details.
 
