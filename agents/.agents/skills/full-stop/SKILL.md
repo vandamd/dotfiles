@@ -20,18 +20,20 @@ merge it.
 ## Steps
 
 1. **Finish the change:** Create a branch if on the default branch. Make the
-   smallest change that solves the goal.
+   smallest change that solves the goal and rebase onto the latest default branch.
 2. **Prove it:** Verify every change directly (repro before/after, repo checks,
    or running the app for UI/runtime work). Delete temporary repro tests unless
    they clear the repo's testing bar.
-3. **Open the PR:** Rebase onto the latest default branch and open a real PR
-   (not a draft) with a short problem/fix summary, a Verification note
-   (`Tests kept: none` is fine), and your model/harness blurb. Attach
-   screenshots when they help and you have a way to upload them.
-4. **Babysit to ready:** Once the PR is filed, use `babysit-pr`
+3. **Review the diff:** Run [sol-loop](../sol-loop/SKILL.md) before pushing
+   or opening the PR. Follow its review and stopping rules. Proceed only
+   after approval.
+4. **Open the PR:** Open a non-draft PR with a short problem/fix summary,
+   a Verification note (`Tests kept: none` is fine), and your model/harness
+   blurb. Attach screenshots when they help and you can upload them.
+5. **Babysit to ready:** Once the PR is filed, use `babysit-pr`
    (`watch_pull_request` in T3 Code) to monitor CI and review bots. Prove any
    fixes before pushing.
-5. **Stop at the gate:** Confirm on live GitHub that the PR is open, up to date
+6. **Stop at the gate:** Confirm on live GitHub that the PR is open, up to date
    with the base branch, mergeable, not draft/`WIP:`, auto-merge is off,
    required checks are green, and review bots/human requests are resolved. Stop
    watching and hand off.
